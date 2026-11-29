@@ -1,17 +1,57 @@
 # Observação do tracking nativo da CRA no Portainer
 
-O n8n continua como único emissor de produção. O [runbook do Rails](https://github.com/ricardoisus/evo-ai-crm-community/blob/cf9291563fbd65d340e856d224f9bdc13d400a82/docs/whatsapp-tracking-cra.md) descreve as regras, os importadores e o contrato da observação.
+O n8n continua como único emissor de produção. O [runbook do Rails](https://github.com/ricardoisus/evo-ai-crm-community/blob/44b87ec2522adb9fca60ad1e3deb877eebd3663b/docs/whatsapp-tracking-cra.md) descreve as regras, os importadores e o contrato da observação.
 
 | Stacks do Portainer | Revisão integrada | Tag GHCR |
 | --- | --- | --- |
-| `02_evo_crm` e `03_evo_crm_sidekiq` | [Rails PR 49](https://github.com/ricardoisus/evo-ai-crm-community/pull/49) | `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-cf92915@sha256:74f6a88a7348f4a9b9c95bda35082363a609ed4389d18586521b3d38463567f2` |
-| `08_evo_frontend` | [Frontend PR 33](https://github.com/ricardoisus/evo-ai-frontend-community/pull/33) | `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-f94aabb@sha256:fab62737479078a9acf431e7d4ee05ad2a8810754af738623ec36a1b12e21903` |
+| `02_evo_crm` e `03_evo_crm_sidekiq` | [Rails PR 50](https://github.com/ricardoisus/evo-ai-crm-community/pull/50), `44b87ec` | `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-44b87ec@sha256:b446445c270fd668406ab4e0a49941147cf7f299ecf63f55cda31d8122430db0` |
+| `08_evo_frontend` | [Frontend PR 34](https://github.com/ricardoisus/evo-ai-frontend-community/pull/34), `d3ac71f` | `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-d3ac71f@sha256:89e9b1810dd83a512460032acfbe4b36a8be2af4c1fe8540db56db2ff0cd3e49` |
+
+As duas foram compiladas das revisões acima para `linux/amd64`. Web, Sidekiq e frontend sobem juntos, na mesma janela: a tela nova depende da API nova.
+
+Imagens anteriores, em uso desde a primeira implantação da observação (29/11/2026) e destino do recuo:
+
+- Rails: `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-cf92915@sha256:74f6a88a7348f4a9b9c95bda35082363a609ed4389d18586521b3d38463567f2`
+- Frontend: `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-f94aabb@sha256:fab62737479078a9acf431e7d4ee05ad2a8810754af738623ec36a1b12e21903`
 
 Não use as imagens `vetorial-d6dcf6c` e `vetorial-b4fb10e`: com elas a observação não registra as mensagens da caixa.
 
 As três stacks são gerenciadas no Portainer. Aplique as mudanças sobre o compose retornado pela API de cada stack; o `docker-compose.swarm.yaml` da raiz é um modelo de instalação. Use manifestos GHCR `linux/amd64` fixados por digest. Antes do deploy, salve o compose, as variáveis da stack e o digest em execução em backup restrito e confirme que nenhuma stack mudou desde a leitura usada para preparar a atualização.
 
-## Backup, migrations e imagens
+## Atualização de uma instalação já em observação
+
+Use esta seção quando as nove migrations já estão aplicadas e as fases 1 e 2 de variáveis já estão no ar. Ela não traz migration, agenda do Sidekiq nem credencial nova. As variáveis existentes não mudam: a entrega continua desligada.
+
+1. Escolha um horário de pouco movimento: a recriação do web pode responder 502 por cerca de um minuto.
+2. Faça o backup do banco como no passo 2 de "Primeira instalação" e salve compose, variáveis e digests das três stacks. Sem essa conferência, pare.
+3. Confirme que as nove versões listadas em "Primeira instalação" estão em `schema_migrations`. Se faltar alguma, pare.
+4. Confira as regras já gravadas. A versão nova recusa salvar (inclusive pausar) uma regra com nome de evento padrão escrito com maiúsculas diferentes. Rode num serviço descartável, somente leitura:
+
+   ```ruby
+   standard = %w[Lead LeadSubmitted QualifiedLead]
+   wrong = WhatsappTrackingRule.all.select do |rule|
+     [rule.draft, rule.published].compact.any? do |config|
+       name = config['event_name'].to_s
+       standard.any? { |event| event.casecmp?(name) && event != name }
+     end
+   end
+   puts "regras=#{WhatsappTrackingRule.count} grafia_incorreta=#{wrong.size}"
+   ```
+
+   Espere `grafia_incorreta=0`. Se for maior, pare e corrija antes.
+5. Prepare `WHATSAPP_TRACKING_CRA_IGNORED_PHONES` (web e Sidekiq): os números que o fluxo legado descarta na entrada, separados por vírgula, com código do país e DDD (só os dígitos contam). Tire o valor da configuração do legado; ele não entra em arquivo versionado nem em log.
+6. A primeira execução do `whatsapp_tracking_sweep_job` na versão nova já aplica a retenção, mesmo com a entrega desligada: entregas vencidas perdem os dados pessoais (as não enviadas passam a `expired`), e visitantes, eventos de site, candidatos e recibos de entrada fora do prazo são apagados. O recuo de imagem não desfaz isso; só o backup.
+7. Atualize o web (imagem Rails nova e a variável do passo 5), espere a saúde, depois o Sidekiq (mesmo digest e mesma variável) e, por último, o frontend.
+8. Confira:
+   - os três serviços estáveis nos digests novos e `/health`, API e tela respondendo;
+   - entrega desligada, listas de entrega e dono de produção vazios, observação só na caixa CRA, as mesmas regras ativas e nenhum envio de produção do Evo;
+   - o script do passo 5 de "Configuração e observação" com os mesmos quatro códigos;
+   - na tela de tracking: "última correspondência" na visão geral, filtros do histórico por origem, evento e período, e o "Evento Meta" em lista;
+   - nos logs, além dos avisos do passo 7 de "Configuração e observação", nenhum `retention_failed`.
+
+## Primeira instalação
+
+Só para um ambiente que ainda não tem o módulo.
 
 1. Escolha um horário de pouco movimento: as chaves estrangeiras para `messages`, `inboxes` e `lead_acquisition_scope_events` pedem um bloqueio breve.
 2. Faça o backup do banco do CRM no primário do Postgres, em formato `pg_dump -Fc`, para uma pasta restrita fora do Git. Confira que o comando terminou com sucesso, que o arquivo não está vazio e que `pg_restore --list` o lê. Sem essa conferência, pare.
@@ -33,6 +73,7 @@ Carregue as credenciais com as referências do runbook do Rails, usando o cofre.
 | `WHATSAPP_TRACKING_CRA_AD_READ_TOKEN` | não | sim |
 | `WHATSAPP_TRACKING_DELIVERY_ENABLED=false` | sim | sim |
 | `WHATSAPP_TRACKING_DELIVERY_INBOX_IDS` e `WHATSAPP_TRACKING_CRA_PRODUCTION_OWNER_INBOX_ID` vazias | sim | sim |
+| `WHATSAPP_TRACKING_CRA_IGNORED_PHONES` (passo 5 da atualização; fora de arquivos versionados) | sim | sim |
 
 **Fase 2, só depois de configurar as regras e importar o estado** (passo 4 de "Configuração e observação").
 
@@ -79,7 +120,7 @@ Remova o serviço, depois o secret (`docker secret rm cra-site-snapshot`) e o ar
 
    Os dois resultados têm 64 caracteres e precisam ser iguais. Se divergirem, não importe o estado do site e reporte. Nunca imprima a chave de deduplicação.
 2. **Regras.** Rode `bundle exec rake whatsapp_tracking:configure_cra` com `WHATSAPP_TRACKING_CRA_INBOX_ID`. Sem `WHATSAPP_TRACKING_COMMIT_CONFIGURATION=true` a execução é um ensaio. Confirme a caixa anexada, a regra ativa da CRA e a etapa Pré-Qualificado; repita com o commit e confira os dois destinos e as seis regras publicadas.
-3. **Estado do site.** Exporte do banco do rastreamento legado com o [SQL somente leitura](https://github.com/ricardoisus/evo-ai-crm-community/blob/cf9291563fbd65d340e856d224f9bdc13d400a82/docs/whatsapp-tracking/cra-website.sql). O `-q` é obrigatório: sem ele `BEGIN` e `ROLLBACK` entram no arquivo e a importação falha.
+3. **Estado do site.** Exporte do banco do rastreamento legado com o [SQL somente leitura](https://github.com/ricardoisus/evo-ai-crm-community/blob/44b87ec2522adb9fca60ad1e3deb877eebd3663b/docs/whatsapp-tracking/cra-website.sql). O `-q` é obrigatório: sem ele `BEGIN` e `ROLLBACK` entram no arquivo e a importação falha.
 
    ```sh
    umask 077
@@ -167,10 +208,14 @@ ORDER BY d.created_at;
 ROLLBACK;
 ```
 
-Compare com o legado por ID de evento, origem, nome, destino, horário e estágio. Registre as origens ainda sem amostra. Preserve o destino atual da borda e os consumidores e agendas do n8n. A virada e o uso de leads reais para teste dependem de autorização separada.
-
-A virada também depende de um PR próprio de manutenção e da conferência de paridade com o legado.
+Compare com o legado por ID de evento, origem, nome, destino, horário e estágio. O Evo também registra `QualifiedLead` de origem `chat` para anúncio sem clique registrado, caso em que o legado não enviava; separe essas linhas ao comparar. Registre as origens ainda sem amostra. Preserve o destino atual da borda e os consumidores e agendas do n8n. A virada não faz parte deste runbook: depende da conferência de paridade com o legado e segue plano próprio, com autorização e recuo.
 
 ## Recuo
 
-Limpe `WHATSAPP_TRACKING_OBSERVE_INBOX_IDS` no web e no Sidekiq e desligue `WHATSAPP_TRACKING_CRA_SITE_ENABLED`. Se necessário, restaure imagens e configurações pelo backup do Portainer; as migrations são aditivas e as imagens anteriores convivem com elas. Ao voltar à imagem anterior, a agenda criada pela versão nova continua no Redis e aponta para uma classe que deixa de existir: remova-a com `Sidekiq::Cron::Job.destroy('whatsapp_tracking_sweep_job')` num serviço descartável. Preserve o banco e os registros para análise.
+**Da atualização.** Restaure pelo backup do Portainer o compose e as variáveis anteriores das três stacks, com as imagens anteriores da tabela inicial (frontend, Sidekiq e web). Não há migration a desfazer, a agenda do Sidekiq é a mesma e a observação continua como antes. Registros já expirados ou apagados pela retenção só voltam pelo backup do banco.
+
+**Da observação.** Limpe `WHATSAPP_TRACKING_OBSERVE_INBOX_IDS` no web e no Sidekiq e desligue `WHATSAPP_TRACKING_CRA_SITE_ENABLED`.
+
+**Para antes do módulo.** Se necessário, restaure imagens e configurações pelo backup anterior à primeira instalação; as migrations são aditivas e as imagens anteriores convivem com elas. Nesse caso a agenda criada pelo módulo continua no Redis e aponta para uma classe que deixa de existir: remova-a com `Sidekiq::Cron::Job.destroy('whatsapp_tracking_sweep_job')` num serviço descartável.
+
+Em qualquer recuo, preserve o banco e os registros para análise.
