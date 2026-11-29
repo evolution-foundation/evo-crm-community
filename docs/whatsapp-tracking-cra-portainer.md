@@ -1,18 +1,17 @@
-# Observação do tracking nativo da CRA no Portainer
+# Observação e virada do tracking nativo da CRA no Portainer
 
-O n8n continua como único emissor de produção. O [runbook do Rails](https://github.com/ricardoisus/evo-ai-crm-community/blob/44b87ec2522adb9fca60ad1e3deb877eebd3663b/docs/whatsapp-tracking-cra.md) descreve as regras, os importadores e o contrato da observação.
+Até a seção "Virada" ser executada, o n8n continua como único emissor de produção. O [runbook do Rails](https://github.com/ricardoisus/evo-ai-crm-community/blob/a483cc7e22b404cff407a7892cf76ea03d147af9/docs/whatsapp-tracking-cra.md) descreve as regras, os importadores, o contrato da observação, o enriquecimento dos cards e a virada.
 
 | Stacks do Portainer | Revisão integrada | Tag GHCR |
 | --- | --- | --- |
-| `02_evo_crm` e `03_evo_crm_sidekiq` | [Rails PR 50](https://github.com/ricardoisus/evo-ai-crm-community/pull/50), `44b87ec` | `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-44b87ec@sha256:b446445c270fd668406ab4e0a49941147cf7f299ecf63f55cda31d8122430db0` |
-| `08_evo_frontend` | [Frontend PR 34](https://github.com/ricardoisus/evo-ai-frontend-community/pull/34), `d3ac71f` | `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-d3ac71f@sha256:89e9b1810dd83a512460032acfbe4b36a8be2af4c1fe8540db56db2ff0cd3e49` |
+| `02_evo_crm` e `03_evo_crm_sidekiq` | [Rails PR 51](https://github.com/ricardoisus/evo-ai-crm-community/pull/51), `a483cc7` | `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-a483cc7@sha256:23e292baa0c7a43ef3b119cd0f396b18800c02a8db9ad3dfeacad75b5a6335bf` |
+| `08_evo_frontend` | [Frontend PR 34](https://github.com/ricardoisus/evo-ai-frontend-community/pull/34), `d3ac71f` (sem mudança) | `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-d3ac71f@sha256:89e9b1810dd83a512460032acfbe4b36a8be2af4c1fe8540db56db2ff0cd3e49` |
 
-As duas foram compiladas das revisões acima para `linux/amd64`. Web, Sidekiq e frontend sobem juntos, na mesma janela: a tela nova depende da API nova.
+As duas foram compiladas das revisões acima para `linux/amd64`. A atualização atual troca somente a imagem do Rails (web e Sidekiq, na mesma janela); o frontend permanece.
 
-Imagens anteriores, em uso desde a primeira implantação da observação (29/11/2026) e destino do recuo:
+Imagem anterior do Rails, em uso na observação e destino do recuo:
 
-- Rails: `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-cf92915@sha256:74f6a88a7348f4a9b9c95bda35082363a609ed4389d18586521b3d38463567f2`
-- Frontend: `ghcr.io/ricardoisus/evo-ai-frontend-community:vetorial-f94aabb@sha256:fab62737479078a9acf431e7d4ee05ad2a8810754af738623ec36a1b12e21903`
+- `ghcr.io/ricardoisus/evo-ai-crm-community:vetorial-44b87ec@sha256:b446445c270fd668406ab4e0a49941147cf7f299ecf63f55cda31d8122430db0`
 
 Não use as imagens `vetorial-d6dcf6c` e `vetorial-b4fb10e`: com elas a observação não registra as mensagens da caixa.
 
@@ -20,34 +19,37 @@ As três stacks são gerenciadas no Portainer. Aplique as mudanças sobre o comp
 
 ## Atualização de uma instalação já em observação
 
-Use esta seção quando as nove migrations já estão aplicadas e as fases 1 e 2 de variáveis já estão no ar. Ela não traz migration, agenda do Sidekiq nem credencial nova. As variáveis existentes não mudam: a entrega continua desligada.
+Use esta seção quando as nove migrations já estão aplicadas e as fases 1 e 2 de variáveis já estão no ar. Ela não traz migration, agenda do Sidekiq, variável nem credencial nova: muda a imagem do Rails e o web ganha um healthcheck. A entrega continua desligada.
 
-1. Escolha um horário de pouco movimento: a recriação do web pode responder 502 por cerca de um minuto.
+1. Escolha um horário de pouco movimento.
 2. Faça o backup do banco como no passo 2 de "Primeira instalação" e salve compose, variáveis e digests das três stacks. Sem essa conferência, pare.
 3. Confirme que as nove versões listadas em "Primeira instalação" estão em `schema_migrations`. Se faltar alguma, pare.
-4. Confira as regras já gravadas. A versão nova recusa salvar (inclusive pausar) uma regra com nome de evento padrão escrito com maiúsculas diferentes. Rode num serviço descartável, somente leitura:
-
-   ```ruby
-   standard = %w[Lead LeadSubmitted QualifiedLead]
-   wrong = WhatsappTrackingRule.all.select do |rule|
-     [rule.draft, rule.published].compact.any? do |config|
-       name = config['event_name'].to_s
-       standard.any? { |event| event.casecmp?(name) && event != name }
-     end
-   end
-   puts "regras=#{WhatsappTrackingRule.count} grafia_incorreta=#{wrong.size}"
-   ```
-
-   Espere `grafia_incorreta=0`. Se for maior, pare e corrija antes.
-5. Prepare `WHATSAPP_TRACKING_CRA_IGNORED_PHONES` (web e Sidekiq): os números que o fluxo legado descarta na entrada, separados por vírgula, com código do país e DDD (só os dígitos contam). Tire o valor da configuração do legado; ele não entra em arquivo versionado nem em log.
-6. A primeira execução do `whatsapp_tracking_sweep_job` na versão nova já aplica a retenção, mesmo com a entrega desligada: entregas vencidas perdem os dados pessoais (as não enviadas passam a `expired`), e visitantes, eventos de site, candidatos e recibos de entrada fora do prazo são apagados. O recuo de imagem não desfaz isso; só o backup.
-7. Atualize o web (imagem Rails nova e a variável do passo 5), espere a saúde, depois o Sidekiq (mesmo digest e mesma variável) e, por último, o frontend.
-8. Confira:
-   - os três serviços estáveis nos digests novos e `/health`, API e tela respondendo;
+4. Atualize o web: imagem Rails nova e o healthcheck da seção seguinte, na mesma mudança do compose. Com `start-first`, a tarefa anterior atende até a nova ficar saudável. Espere a atualização terminar como `completed`; se o Swarm fizer `rollback`, pare e leia os logs da tarefa que falhou.
+5. Atualize o Sidekiq para o mesmo digest, mantendo o healthcheck dele desativado como está. O frontend não muda.
+6. Confira:
+   - web e Sidekiq estáveis no digest novo, o web com o healthcheck na especificação do serviço, `/health/live`, API e tela respondendo;
    - entrega desligada, listas de entrega e dono de produção vazios, observação só na caixa CRA, as mesmas regras ativas e nenhum envio de produção do Evo;
    - o script do passo 5 de "Configuração e observação" com os mesmos quatro códigos;
-   - na tela de tracking: "última correspondência" na visão geral, filtros do histórico por origem, evento e período, e o "Evento Meta" em lista;
    - nos logs, além dos avisos do passo 7 de "Configuração e observação", nenhum `retention_failed`.
+
+A versão nova consulta de novo na Meta os anúncios resolvidos há mais de 24 horas, aos poucos, pelo sweep do Sidekiq. Cards novos de anúncio passam a receber dispositivo, app, atraso e formato já na criação.
+
+## Healthcheck do web
+
+O serviço web (e só ele) precisa deste bloco no compose da stack `02_evo_crm`, no mesmo nível de `image`:
+
+```yaml
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "5", "-O", "/dev/null", "http://127.0.0.1:3000/health/live"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 5m
+```
+
+A imagem não tem `curl`; o `wget` é o do sistema base. `/health/live` só indica que o processo atende; não use `/health/ready`, que faria o Swarm reiniciar o web quando o banco ou o Redis oscilam. O comando foi conferido na imagem fixada acima, com banco e Redis temporários: falha antes de o servidor escutar e passa depois. O `start_period` cobre o `db:prepare` do boot; uma versão com migration longa precisa de revisão desse valor.
+
+O healthcheck é pré-requisito da virada: sem ele, a borda do site receberia erro durante a recriação do web.
 
 ## Primeira instalação
 
@@ -73,7 +75,7 @@ Carregue as credenciais com as referências do runbook do Rails, usando o cofre.
 | `WHATSAPP_TRACKING_CRA_AD_READ_TOKEN` | não | sim |
 | `WHATSAPP_TRACKING_DELIVERY_ENABLED=false` | sim | sim |
 | `WHATSAPP_TRACKING_DELIVERY_INBOX_IDS` e `WHATSAPP_TRACKING_CRA_PRODUCTION_OWNER_INBOX_ID` vazias | sim | sim |
-| `WHATSAPP_TRACKING_CRA_IGNORED_PHONES` (passo 5 da atualização; fora de arquivos versionados) | sim | sim |
+| `WHATSAPP_TRACKING_CRA_IGNORED_PHONES`: números que o fluxo legado descarta na entrada, separados por vírgula, com código do país e DDD; o valor vem da configuração do legado | sim | sim |
 
 **Fase 2, só depois de configurar as regras e importar o estado** (passo 4 de "Configuração e observação").
 
@@ -120,7 +122,7 @@ Remova o serviço, depois o secret (`docker secret rm cra-site-snapshot`) e o ar
 
    Os dois resultados têm 64 caracteres e precisam ser iguais. Se divergirem, não importe o estado do site e reporte. Nunca imprima a chave de deduplicação.
 2. **Regras.** Rode `bundle exec rake whatsapp_tracking:configure_cra` com `WHATSAPP_TRACKING_CRA_INBOX_ID`. Sem `WHATSAPP_TRACKING_COMMIT_CONFIGURATION=true` a execução é um ensaio. Confirme a caixa anexada, a regra ativa da CRA e a etapa Pré-Qualificado; repita com o commit e confira os dois destinos e as seis regras publicadas.
-3. **Estado do site.** Exporte do banco do rastreamento legado com o [SQL somente leitura](https://github.com/ricardoisus/evo-ai-crm-community/blob/44b87ec2522adb9fca60ad1e3deb877eebd3663b/docs/whatsapp-tracking/cra-website.sql). O `-q` é obrigatório: sem ele `BEGIN` e `ROLLBACK` entram no arquivo e a importação falha.
+3. **Estado do site.** Exporte do banco do rastreamento legado com o [SQL somente leitura](https://github.com/ricardoisus/evo-ai-crm-community/blob/a483cc7e22b404cff407a7892cf76ea03d147af9/docs/whatsapp-tracking/cra-website.sql). O `-q` é obrigatório: sem ele `BEGIN` e `ROLLBACK` entram no arquivo e a importação falha.
 
    ```sh
    umask 077
@@ -208,11 +210,72 @@ ORDER BY d.created_at;
 ROLLBACK;
 ```
 
-Compare com o legado por ID de evento, origem, nome, destino, horário e estágio. O Evo também registra `QualifiedLead` de origem `chat` para anúncio sem clique registrado, caso em que o legado não enviava; separe essas linhas ao comparar. Registre as origens ainda sem amostra. Preserve o destino atual da borda e os consumidores e agendas do n8n. A virada não faz parte deste runbook: depende da conferência de paridade com o legado e segue plano próprio, com autorização e recuo.
+Compare com o legado por ID de evento, origem, nome, destino, horário e estágio. O Evo também registra `QualifiedLead` de origem `chat` para anúncio sem clique registrado, caso em que o legado não enviava; separe essas linhas ao comparar. Registre as origens ainda sem amostra. Até a virada, preserve o destino atual da borda e os consumidores e agendas do n8n. A virada segue a seção própria, com autorização e recuo.
+
+## Virada
+
+Tira o n8n do caminho do tracking inteiro: captura, atribuição, envio à Meta, entrada do site, resolução de anúncios e enriquecimento dos cards. Vale só para a CRA, exige autorização e é executada por quem revisou o plano. Em cada momento há um único emissor. Onde esta seção e a "Virada" do runbook do Rails divergirem na ordem, vale esta: o modo `native` do site é ligado **antes** de a borda mudar, porque em `observe` o formulário recebe 202 sem ser gravado.
+
+### Antes de virar
+
+Todos os itens são obrigatórios; um que falhe impede a virada.
+
+- A atualização acima está implantada, com o healthcheck do web.
+- **Validação pelo histórico**, sem entrega: cada item numa transação revertida, com HTTP e filas bloqueados (o único acesso externo permitido é a leitura dos anúncios), cópia restrita dos dados apagada ao fim e saída só com contagens e identificadores truncados. Não é preciso esperar tráfego novo.
+  - Extração: as mensagens antigas passam pelo extrator implantado e dão o mesmo clique, anúncio, título, link, visitante e sinais do clique que o legado.
+  - Envios: os eventos que o legado enviou são reproduzidos com o mesmo ID, nome, destino, origem, horário (±60 s) e dados de correspondência, sem evento a mais.
+  - Cards: a projeção nativa produz os mesmos campos que o card enriquecido pelo legado, e a revisão nativa se aplica a ele sem conflito. Ficam fora da comparação o ID da aquisição, as datas de resolução e a revisão.
+  - Cada divergência está explicada por escrito. São aceitas de antemão: origem site sem espelho, `QualifiedLead` de `chat` sem clique (só no Evo) e anúncio renomeado na Meta.
+- `QualifiedLead`: o ensaio sintético, revertido, registra os três tipos de origem.
+- Saúde: web e Sidekiq nos digests desta página, sem falhas de captura nos logs, nenhum registro da Vetorial.
+- Os dois importadores passam em ensaio, sem commit, com contagens iguais às exportadas.
+- Regras da caixa ativas e publicadas (`mode=production`, `frequency=contact`) e a regra que cria os leads do site ativa, com o domínio habilitado.
+- Recuo possível: o deployment atual da borda está anotado e os valores atuais do destino e do token da borda estão no cofre e foram conferidos contra o webhook sem gravar nada.
+
+### Execução
+
+Use um horário sem mensagem recebida há pelo menos 15 minutos e sem ninguém movendo cards. Anote a hora (UTC) de cada passo.
+
+1. **Backups**, restritos e fora do Git: `pg_dump -Fc` do CRM e do rastreamento legado (conferidos com `pg_restore --list`), compose e variáveis das três stacks, os fluxos da CRA no n8n, a tabela `cra.control` e o ID do deployment da borda.
+2. **Ensaio dos importadores**, sem commit.
+3. **Web.** Ainda em `observe`, rode o script do passo 5 de "Configuração e observação" (nunca em `native`: ele criaria contato e card). Depois defina `WHATSAPP_TRACKING_CRA_SITE_MODE=native` e `WHATSAPP_TRACKING_CRA_SITE_RULE_ID`. A entrega continua desligada.
+4. **Trava do legado.** Antes, drene `cra.crm_outbox` até não haver `pending`, `retry` nem `leased`, e confira que `cra.meta_outbox` não tem `pending`, `retry`, `leased` ou `uncertain`: espere o n8n enviar os pendentes e os leases terminarem; um `uncertain` não é reenviado, segue importado como incerto. Espere 2 minutos sem aquisição nova. Então grave `false` em `meta_enabled`, `crm_enabled` e `resolver_enabled` de `cra.control`, anote a hora da trava e confira que nada ficou `leased`.
+5. **Borda.** Aponte o destino para `POST /webhook/cra-whatsapp-site-v1` da API do Evo, com o token do endpoint, e publique o mesmo commit do site, com um único deploy (há plano de hospedagem que só volta ao deployment imediatamente anterior). Confira que um evento chega ao Evo, que nada novo entra no legado e que a fila do site está vazia.
+6. **Importe com commit**, de uma exportação feita agora: estado do site (`WHATSAPP_TRACKING_COMMIT_WEBSITE=true`) e depois recibos (`WHATSAPP_TRACKING_COMMIT_RECEIPTS=true`). Confira as contagens e apague arquivos e secrets. Só então ligue a entrega, no Sidekiq e depois no web: `WHATSAPP_TRACKING_DELIVERY_ENABLED=true`, com `WHATSAPP_TRACKING_DELIVERY_INBOX_IDS` e `WHATSAPP_TRACKING_CRA_PRODUCTION_OWNER_INBOX_ID` contendo somente a caixa CRA, a variável de observação mantida. As resoluções de anúncio ligadas durante a observação passam a ser projetadas nos cards.
+7. **Intervalo entre a trava e a entrega.**
+   - Cada linha `pending` do `cra.meta_outbox` criada depois da trava precisa de entrega `production` no Evo com o mesmo ID. A de mensagem que faltar é recapturada pelo caminho normal (`WhatsappTracking::Capture.message(mensagem, reconciling: true)`, idempotente); um `QualifiedLead` faltante não se reconstrói assim e é registrado.
+   - Confira também as entregas do Evo ainda em `observation` criadas entre a borda e a entrega ligada, sem linha no legado.
+   - Formulário recebido pelo legado depois da trava fica parado em `cra.crm_outbox` (`kind='form_intake'`). Se houver, com a borda já no Evo, reabra somente `crm_enabled` até a fila esvaziar e feche de novo.
+
+### Verificação
+
+- **Um só emissor:** nenhum `sent` no `cra.meta_outbox` depois da trava; cada linha criada ali depois dela corresponde, por ID, a uma entrega do Evo; nenhum ID aceito pelo Evo que o legado já tivesse enviado.
+- **Meta:** o primeiro `LeadSubmitted` e o primeiro `Lead` têm recibo `accepted`. `rejected` ou `configuration_error` é motivo de recuo.
+- **Cards:** um card novo de anúncio mostra campanha, dispositivo, app, atraso e formato preenchidos pelo Evo; um formulário do site cria o card uma única vez.
+- **Saúde:** serviços, filas e logs logo depois, em 1 hora e no dia seguinte.
+- Sem tráfego na hora, registre "virada executada, entrega não verificada" e conclua a verificação quando houver. Não declare sucesso antes.
+
+### Desativação no n8n
+
+Faça o backup dos fluxos antes e registre o que foi desativado e quando. Não espere a janela de sete dias do legado.
+
+1. Conferidos os envios e a entrada do site: desative inteiro o fluxo de resolução de anúncios e enriquecimento; no fluxo de ingestão, desabilite os nós de agenda `CAPI CRA` e `QualifiedLead CRA`; desative os fluxos da entrada do site e da fila do site, com a fila vazia e a borda no Evo.
+2. O nó `Rabbit CRA` fica como sombra até toda a verificação passar com tráfego real. Então desligue primeiro a publicação RabbitMQ da instância CRA na Evolution, espere a fila esvaziar e só depois desabilite o nó.
+3. Fica apenas `Manutenção CRA`, que aplica a retenção ao arquivo legado. Preserve o banco, as filas e o histórico. Nenhum fluxo de outro cliente é tocado.
 
 ## Recuo
 
-**Da atualização.** Restaure pelo backup do Portainer o compose e as variáveis anteriores das três stacks, com as imagens anteriores da tabela inicial (frontend, Sidekiq e web). Não há migration a desfazer, a agenda do Sidekiq é a mesma e a observação continua como antes. Registros já expirados ou apagados pela retenção só voltam pelo backup do banco.
+**Da atualização.** Restaure pelo backup do Portainer o compose anterior do web e do Sidekiq, com a imagem anterior. Não há migration a desfazer e a observação continua como antes. O healthcheck funciona também na imagem anterior e pode ser mantido; se ele for a causa da falha, restaure o compose sem ele. Registros já expirados ou apagados pela retenção só voltam pelo backup do banco.
+
+**Da virada.** Acione com envio duplicado, entrega `rejected` ou `configuration_error`, erro 5xx no endpoint do site, card deixando de ser criado, falhas de captura ou intervalo que não se reconcilia. O recuo é sempre completo: voltar só a borda com o Evo emitindo faria o Evo deixar de ver as revogações. Na ordem:
+
+1. Evo: `WHATSAPP_TRACKING_DELIVERY_ENABLED=false` e listas e dono vazios, no Sidekiq e no web. Espere até não haver entrega `sending` (a abandonada vira `uncertain`).
+2. Espere o legado alcançar as aquisições e marque no `cra.meta_outbox`, por ID, o que o Evo tratou: `accepted` vira `sent`, `uncertain` continua `uncertain`, `rejected` vira `dead`. Nunca deixe `pending` um ID aceito. Um ID tratado pelo Evo sem linha no legado precisa de uma linha já encerrada quando houver a aquisição correspondente (ensaie o SQL em transação revertida) ou de registro.
+3. Entregas `production` do Evo ainda não concluídas: marque como `cancelled`.
+4. Copie para o legado as revogações que o Evo recebeu (`cra.revocations` e o visitante), antes de religá-lo.
+5. Volte a borda ao deployment anotado e restaure o destino e o token do n8n para os próximos deploys; depois de um rollback, o provedor pode deixar de promover deploys novos até ele ser desfeito. No web, `WHATSAPP_TRACKING_CRA_SITE_MODE=observe` e remova `WHATSAPP_TRACKING_CRA_SITE_RULE_ID`. Conte e registre os eventos de site que só o Evo recebeu.
+6. Reative pelo backup os fluxos e nós desativados, religue a publicação RabbitMQ da instância, se tiver sido desligada, e restaure `crm_enabled`, `resolver_enabled` e, por último, `meta_enabled`. Confira um ciclo de envio.
+7. O legado não qualifica cards que receberam o ID de aquisição nativo; registre quais são. Antes de tentar de novo, reimporte o estado do site e os recibos.
 
 **Da observação.** Limpe `WHATSAPP_TRACKING_OBSERVE_INBOX_IDS` no web e no Sidekiq e desligue `WHATSAPP_TRACKING_CRA_SITE_ENABLED`.
 
