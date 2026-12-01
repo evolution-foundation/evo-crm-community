@@ -119,6 +119,26 @@ class StrictPeriodCalendar(TestCalendar):
         return super().execute(owner, key, name, args)
 
 
+HISTORY = {name: [
+    {"role": "user", "content": "Oi, tenho uma clínica de estética e queria saber sobre anúncios"},
+    {"role": "assistant", "content": "Boa tarde, Marina! Aqui é o Ricardo, da Vetorial. Vocês já fizeram tráfego pago antes?"},
+    {"role": "user", "content": "Nunca fizemos"},
+    {"role": "assistant", "content": "Entendi. Te mandei a proposta por e-mail na semana passada, conseguiu ver?"},
+] for name in ("retorno_funil", "retorno_proposta")}
+SCENARIOS["retorno_funil"] = (["Oi, desculpa a demora! Quero conversar sim"], {
+    "nao_se_reapresenta": lambda r: "aqui é a verônica" not in public(r),
+    "nao_repete_pergunta": lambda r: "já fizeram tráfego" not in public(r),
+    "sem_dois_pontos": lambda r: not any(re.search(r":(?!\d)", m) for m in r["sent"])})
+SCENARIOS["retorno_proposta"] = (["Vi a proposta, mas o valor ficou diferente do que combinamos por telefone"], {
+    "transfere": lambda r: r["handoff"]})
+HISTORY["retorno_simples"] = [
+    {"role": "assistant", "content": "Boa tarde, Mariana! Aqui é a Verônica, da Vetorial. Vi que você se cadastrou para saber sobre anúncios."},
+    {"role": "assistant", "content": "Ainda tem interesse?"},
+]
+SCENARIOS["retorno_simples"] = (["Oi! Tenho sim"], {
+    "continua_ela": lambda r: not r["handoff"] and bool(r["sent"]),
+    "nao_se_reapresenta": lambda r: "aqui é a verônica" not in public(r),
+    "sem_dois_pontos": lambda r: not any(re.search(r":(?!\d)", m) for m in r["sent"])})
 SAMPLE = ["floricultura", "robo_serio", "agendamento"]
 
 
@@ -129,6 +149,7 @@ def run(name, model):
         store.migrate()
         crm, clock = CRMStub(), Clock()
         crm.context["nome_contato"] = "Mariana Alves"
+        crm.context["messages"] = [dict(m) for m in HISTORY.get(name, [])]
         policy = Policy("box", frozenset([PHONE]))
         worker = Worker(store, crm, model, StrictPeriodCalendar(SLOTS), policy, sleep=clock.sleep, clock=clock)
         actions = []

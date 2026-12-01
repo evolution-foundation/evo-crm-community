@@ -138,10 +138,13 @@ class Store:
             # A normal incoming event cannot clear an existing human pause.
             if row["paused"] and event["kind"] != "resume":
                 paused = True
+            # Turning a conversation back on brings nothing new to analyse.
+            analysed = {"analysed": event["version"]} if event["kind"] == "resume" else {}
             c.execute(
                 conversations.update()
                 .where(conversations.c.id == ident)
                 .values(
+                    **analysed,
                     version=event["version"],
                     paused=paused,
                     phone=event["phone"],
