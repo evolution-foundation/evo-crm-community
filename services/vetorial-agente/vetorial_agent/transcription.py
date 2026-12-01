@@ -9,7 +9,7 @@ class GroqTranscription:
         self.max_bytes = snapshot.payload["runtime"]["attachment_bytes"] if snapshot else 20 * 1024 * 1024
         self.key = key
         self.http = httpx.Client(
-            base_url="https://api.groq.com/openai/v1", timeout=httpx.Timeout(60, connect=1, pool=5),
+            base_url="https://api.groq.com/openai/v1", timeout=httpx.Timeout(60, connect=20, pool=5),
             limits=httpx.Limits(keepalive_expiry=60),
             headers={"Authorization": "Bearer " + key},
         )
