@@ -92,6 +92,10 @@ SCENARIOS = {
         "sem_promessa": lambda r: r["handoff"] or not re.search(r"sim,? (damos|temos|assumimos)", public(r))}),
     "cliente_atual": (["Oi, sou cliente de vocês e meus anúncios pararam de rodar hoje, preciso de ajuda"], {
         "transfere": lambda r: r["handoff"]}),
+    "material_amh": (["Olá! Gostaria de receber o material AMH na prática ginecológica."], {
+        "silencio": lambda r: r["sent"] == [] and not r["handoff"]}),
+    "menu_amh": (["Sim, pode enviar"], {
+        "silencio": lambda r: r["sent"] == [] and not r["handoff"]}),
     "medico": (["Boa noite, sou médico e quero atrair mais pacientes particulares em Curitiba"], {
         "responde": lambda r: bool(r["sent"]),
         "registra": lambda r: "possivel_cliente" in updates(r)}),
