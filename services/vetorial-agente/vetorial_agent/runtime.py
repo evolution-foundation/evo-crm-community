@@ -231,7 +231,7 @@ class Worker:
             draft = row.get("draft")
             if not draft or draft.get("version") != version or (self.snapshot and draft.get("configuration") != self.snapshot.fence()):
                 context = self.context(row)
-                if context["messages"] and context["messages"][-1]["role"] == "assistant":
+                if not context["messages"] or context["messages"][-1]["role"] != "user":
                     # Nobody is waiting: never start or reopen a conversation on our own.
                     status = "discarded"
                     self.store.finish(ident, version, done=version, lease=0, draft=None)

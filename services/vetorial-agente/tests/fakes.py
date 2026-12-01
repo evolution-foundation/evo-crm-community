@@ -21,7 +21,7 @@ class CRMStub:
             "eligible": True,
             "nome_contato": "João Sintético",
             "campos_negocio": {},
-            "messages": [],
+            "messages": [{"role": "user", "content": "Oi"}],
         }
         self.commands = []
         self.receipts = {}

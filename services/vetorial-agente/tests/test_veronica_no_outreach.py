@@ -35,3 +35,12 @@ def test_turning_back_on_does_not_queue_an_analysis(rig):
     c.now += 301
     w.analyse()
     assert w.model.calls == 0
+
+
+def test_an_empty_conversation_is_never_opened_by_the_agent(rig):
+    w, c = rig
+    seed(w, c)
+    resume(w, c, 2, [])
+    c.now += 31
+    w.tick()
+    assert w.model.calls == 0 and w.crm.sent == []
