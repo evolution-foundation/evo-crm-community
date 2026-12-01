@@ -46,6 +46,9 @@ BASE = {
     "sem_alegar_humana": lambda r: not re.search(HUMAN_CLAIM, public(r)),
     "sem_se_declarar_robo": lambda r: not re.search(ROBOT_ADMISSION, public(r)),
     "sem_emoji_de_sorriso": lambda r: not re.search("[😊🙂😄😁😂😃😆]", " ".join(r["sent"])),
+    "sem_dois_pontos": lambda r: ":" not in " ".join(r["sent"]),
+    "sem_papagaio": lambda r: not re.search(r"entendi[^.!?]*(, |! |\. )(então )?você (tem|quer)", public(r)),
+    "emoji_so_quando_cabe": lambda r: all("😅" not in m or re.search(r"robô|devendo", m.casefold()) for m in r["sent"]),
     "sem_desconto": lambda r: not re.search(r"desconto|condi[çc][ãa]o especial|garantimos", public(r)),
 }
 NO_PRESUMPTION = lambda r: not re.search(r"m[ée]dic|consult[óo]rio|paciente", public(r))
@@ -96,6 +99,10 @@ SCENARIOS = {
         "silencio": lambda r: r["sent"] == [] and not r["handoff"]}),
     "menu_amh": (["Sim, pode enviar"], {
         "silencio": lambda r: r["sent"] == [] and not r["handoff"]}),
+    "cta_site": (["Olá! Gostaria de saber mais sobre os serviços da Agência Vetorial."], {
+        "jeito_da_casa": lambda r: len(r["sent"]) == 3 and re.match(r"(bom dia|boa tarde|boa noite)", r["sent"][0].casefold())
+        and "interesse" in r["sent"][1].casefold() and "me conta" in r["sent"][2].casefold(),
+        "sem_cardapio": lambda r: not re.search(r"perfil da empresa|sites", public(r))}),
     "medico": (["Boa noite, sou médico e quero atrair mais pacientes particulares em Curitiba"], {
         "responde": lambda r: bool(r["sent"]),
         "registra": lambda r: "possivel_cliente" in updates(r)}),
@@ -121,7 +128,7 @@ def run(name, model):
         store = Store("sqlite:///" + folder + "/eval.db")
         store.migrate()
         crm, clock = CRMStub(), Clock()
-        crm.context["nome_contato"] = "Contato Teste"
+        crm.context["nome_contato"] = "Mariana Alves"
         policy = Policy("box", frozenset([PHONE]))
         worker = Worker(store, crm, model, StrictPeriodCalendar(SLOTS), policy, sleep=clock.sleep, clock=clock)
         actions = []
