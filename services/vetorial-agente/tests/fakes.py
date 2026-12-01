@@ -38,7 +38,7 @@ class CRMStub:
         if key in self.receipts:
             return self.receipts[key]
         assert version == self.context["version"]
-        assert (kind in ("analysis", "analysis_media") and self.context.get("analysis_allowed", True)) or (
+        assert kind == "meeting" or (kind in ("analysis", "analysis_media") and self.context.get("analysis_allowed", True)) or (
             not self.context["paused"] and self.context["allowed"]
         )
         self.commands.append(dict(key=key, kind=kind, **payload))

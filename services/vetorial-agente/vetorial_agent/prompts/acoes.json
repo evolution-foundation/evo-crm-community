@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Contrato de ações — Ricardo IA v1.1",
+  "title": "Contrato de ações — Verônica v2.0",
   "description": "Ações que o agente pode chamar. Nomes exatos; o runtime implementa.",
   "definitions": {
     "iso8601_utc": {
@@ -11,14 +11,16 @@
   },
   "actions": {
     "consultar_horarios": {
-      "description": "Consulta horários livres na agenda de Ricardo. Retorna lista de slots disponíveis. Chame antes de oferecer opções ao lead.",
+      "description": "Consulta horários livres na agenda da reunião. Chame antes de oferecer qualquer horário.",
       "parameters": {
         "type": "object",
-        "required": ["periodo"],
+        "required": [
+          "periodo"
+        ],
         "properties": {
           "periodo": {
             "type": "string",
-            "description": "Descrição do período desejado (ex: 'próxima semana', 'entre 18 e 25 de novembro de 2026')"
+            "description": "Use exatamente um destes: 'hoje', 'amanhã', 'esta semana', 'próxima semana', 'próximos dias', ou uma data AAAA-MM-DD (ou duas, início e fim). Qualquer outro texto é recusado."
           }
         }
       },
@@ -30,25 +32,39 @@
             "items": {
               "type": "object",
               "properties": {
-                "inicio": { "$ref": "#/definitions/iso8601_utc" },
-                "fim": { "$ref": "#/definitions/iso8601_utc" },
+                "inicio": {
+                  "$ref": "#/definitions/iso8601_utc"
+                },
+                "fim": {
+                  "$ref": "#/definitions/iso8601_utc"
+                },
                 "label_br": {
                   "type": "string",
                   "description": "Rótulo em português para exibir ao lead (ex: 'terça-feira, 18 de novembro, às 14h')"
                 }
               },
-              "required": ["inicio", "fim", "label_br"]
+              "required": [
+                "inicio",
+                "fim",
+                "label_br"
+              ]
             }
           }
         },
-        "required": ["slots"]
+        "required": [
+          "slots"
+        ]
       }
     },
     "agendar": {
-      "description": "Agenda reunião de diagnóstico de 45 min no Google Calendar 'Trabalho | Ag. Vetorial', cria Google Meet e envia convite ao e-mail do lead.",
+      "description": "Agenda a reunião de 45 min, cria o Google Meet e envia o convite ao e-mail do contato.",
       "parameters": {
         "type": "object",
-        "required": ["horario", "nome", "email"],
+        "required": [
+          "horario",
+          "nome",
+          "email"
+        ],
         "properties": {
           "horario": {
             "$ref": "#/definitions/iso8601_utc",
@@ -56,20 +72,24 @@
           },
           "nome": {
             "type": "string",
-            "description": "Nome completo do lead"
+            "description": "Nome do contato"
           },
           "email": {
             "type": "string",
             "format": "email",
-            "description": "E-mail do lead para receber o convite"
+            "description": "E-mail do contato para o convite"
           }
         }
       },
       "returns": {
         "type": "object",
         "properties": {
-          "sucesso": { "type": "boolean" },
-          "horario_confirmado": { "$ref": "#/definitions/iso8601_utc" },
+          "sucesso": {
+            "type": "boolean"
+          },
+          "horario_confirmado": {
+            "$ref": "#/definitions/iso8601_utc"
+          },
           "meet_link": {
             "type": "string",
             "description": "URL do Google Meet (nunca exibir ao lead — o convite chega por e-mail)"
@@ -79,14 +99,19 @@
             "description": "Presente apenas se sucesso=false. Ex: 'horário indisponível'"
           }
         },
-        "required": ["sucesso"]
+        "required": [
+          "sucesso"
+        ]
       }
     },
     "remarcar": {
       "description": "Remarca reunião existente para novo horário. Atualiza a reunião existente in-place (PATCH); não cancela nem recria.",
       "parameters": {
         "type": "object",
-        "required": ["email", "novo_horario"],
+        "required": [
+          "email",
+          "novo_horario"
+        ],
         "properties": {
           "email": {
             "type": "string",
@@ -102,18 +127,28 @@
       "returns": {
         "type": "object",
         "properties": {
-          "sucesso": { "type": "boolean" },
-          "horario_confirmado": { "$ref": "#/definitions/iso8601_utc" },
-          "erro": { "type": "string" }
+          "sucesso": {
+            "type": "boolean"
+          },
+          "horario_confirmado": {
+            "$ref": "#/definitions/iso8601_utc"
+          },
+          "erro": {
+            "type": "string"
+          }
         },
-        "required": ["sucesso"]
+        "required": [
+          "sucesso"
+        ]
       }
     },
     "cancelar": {
       "description": "Cancela reunião agendada e remove o convite do calendário.",
       "parameters": {
         "type": "object",
-        "required": ["email"],
+        "required": [
+          "email"
+        ],
         "properties": {
           "email": {
             "type": "string",
@@ -125,72 +160,95 @@
       "returns": {
         "type": "object",
         "properties": {
-          "sucesso": { "type": "boolean" },
-          "erro": { "type": "string" }
+          "sucesso": {
+            "type": "boolean"
+          },
+          "erro": {
+            "type": "string"
+          }
         },
-        "required": ["sucesso"]
+        "required": [
+          "sucesso"
+        ]
       }
     },
     "atualizar_negocio": {
-      "description": "Atualiza campos do negócio no Evo CRM. Chame ao coletar dados relevantes. Nunca sobrescreva campos preenchidos por humano com valor vazio.",
+      "description": "Registra no CRM o que a pessoa disse. Chame ao coletar um dado novo.",
       "parameters": {
         "type": "object",
         "minProperties": 1,
         "properties": {
-          "especialidade": {
+          "tipo_contato": {
             "type": "string",
-            "description": "Especialidade médica (ex: 'Ginecologia', 'Nutrologia', 'Clínica Geral')"
+            "enum": [
+              "possivel_cliente",
+              "fornecedor",
+              "candidato",
+              "cliente_atual",
+              "outro"
+            ],
+            "description": "Que tipo de contato é, quando houver evidência"
+          },
+          "segmento": {
+            "type": "string",
+            "description": "Ramo ou área do negócio, como a pessoa descreveu"
+          },
+          "necessidade": {
+            "type": "string",
+            "description": "O que a pessoa quer resolver"
           },
           "cidade": {
             "type": "string",
-            "description": "Cidade onde o médico atende"
-          },
-          "atendimento_particular": {
-            "type": "boolean",
-            "description": "Confirma que atende pacientes particulares"
-          },
-          "anos_particular": {
-            "type": "number",
-            "description": "Anos atendendo particular (aproximado)"
-          },
-          "contexto_clinico": {
-            "type": "string",
-            "description": "Contexto clínico principal (ex: 'saúde hormonal feminina', 'reprodução humana', 'longevidade')"
+            "description": "Cidade onde o negócio atende"
           },
           "objecoes": {
             "type": "array",
-            "items": { "type": "string" },
-            "description": "Objeções mencionadas pelo lead"
+            "items": {
+              "type": "string"
+            },
+            "description": "Objeções ditas pela pessoa"
           },
           "interesse_nivel": {
             "type": "string",
-            "enum": ["alto", "medio", "baixo"],
-            "description": "Nível de interesse percebido"
+            "enum": [
+              "alto",
+              "medio",
+              "baixo"
+            ],
+            "description": "Interesse percebido"
           },
           "origem": {
             "type": "string",
-            "description": "Como o lead chegou (ex: 'anúncio Meta', 'indicação', 'grupo WhatsApp')"
+            "description": "Como chegou (Google, anúncio, indicação)"
           },
           "proxima_acao": {
             "type": "string",
-            "description": "Próxima ação planejada para este lead"
+            "description": "Próximo passo combinado"
           }
         }
       },
       "returns": {
         "type": "object",
         "properties": {
-          "sucesso": { "type": "boolean" },
-          "erro": { "type": "string" }
+          "sucesso": {
+            "type": "boolean"
+          },
+          "erro": {
+            "type": "string"
+          }
         },
-        "required": ["sucesso"]
+        "required": [
+          "sucesso"
+        ]
       }
     },
     "transferir_para_ricardo": {
-      "description": "Pausa o agente nesta conversa e notifica Ricardo. O agente só retoma se Ricardo atribuir de volta ao bot ou aplicar etiqueta 'ia-ativa'.",
+      "description": "Pausa o atendimento automático desta conversa e avisa o responsável no WhatsApp.",
       "parameters": {
         "type": "object",
-        "required": ["motivo"],
+        "required": [
+          "motivo"
+        ],
         "properties": {
           "motivo": {
             "type": "string",
@@ -201,10 +259,16 @@
       "returns": {
         "type": "object",
         "properties": {
-          "sucesso": { "type": "boolean" },
-          "erro": { "type": "string" }
+          "sucesso": {
+            "type": "boolean"
+          },
+          "erro": {
+            "type": "string"
+          }
         },
-        "required": ["sucesso"]
+        "required": [
+          "sucesso"
+        ]
       }
     }
   },
@@ -212,16 +276,26 @@
     "title": "Saída estruturada do agente",
     "description": "Retorno obrigatório de cada turno do agente.",
     "type": "object",
-    "required": ["acao", "mensagens", "motivo_interno"],
+    "required": [
+      "acao",
+      "mensagens",
+      "motivo_interno"
+    ],
     "properties": {
       "acao": {
         "type": "string",
-        "enum": ["responder", "emoji", "encerrar_silencioso"],
+        "enum": [
+          "responder",
+          "emoji",
+          "encerrar_silencioso"
+        ],
         "description": "responder=envia mensagens; emoji=envia emoji único; encerrar_silencioso=nota privada + etiqueta, sem mensagem"
       },
       "mensagens": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "Blocos de texto a enviar em sequência. Cada bloco ≤300 caracteres. Para acao=emoji, array com um único emoji. Para acao=encerrar_silencioso, array vazio."
       },
       "motivo_interno": {

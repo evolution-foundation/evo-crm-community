@@ -1,26 +1,26 @@
 {
   "atendimento.md": {
-    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/Vetorial - Evo CRM Agentes/agentes/ricardo-ia/prompt.md",
-    "sha256": "02717474eb6ab58e7b3f603e8c8bb67f1c455df50b6172d6d6413f12ab28f4b9",
-    "version": "A9 v1.3",
+    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/prompt.md",
+    "sha256": "deb6527622e45a12bdc7ea3e87e115a9749ebcbd4ea599d7f5547b86876c936c",
+    "version": "Verônica 2.0",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "acoes.json": {
-    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/Vetorial - Evo CRM Agentes/agentes/ricardo-ia/acoes.json",
-    "sha256": "e1266e51d19ea97e108b7d4f0ad4fb75c9441f6142d7b630de389ba261c09560",
-    "version": "A3 v1.1",
+    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/acoes.json",
+    "sha256": "100535149778511a5c3ebe7405def90da6ab2540c4afa6ddcfcc510fa6f91678",
+    "version": "Verônica 2.0",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "analista.md": {
-    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/Vetorial - Evo CRM Agentes/agentes/analista-pipeline/prompt.md",
-    "sha256": "79f92ff8775c1afdf44b057d0db9a60f60c0a1cec7250fc067d3ab4eaa0093bf",
-    "version": "A9 v1.1",
+    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/analista.md",
+    "sha256": "a415c9954b9baae7b0bdafa5334bc6ec27ad772527184863f2efbf35c19d421a",
+    "version": "2.0",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "analista.json": {
-    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/Vetorial - Evo CRM Agentes/agentes/analista-pipeline/saida.json",
-    "sha256": "c0317c754dbbed789ecbf214cb09ad193f1e31a8f1d1a5b198cd70e32e6b6964",
-    "version": "P3 v1.0",
+    "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/analista.json",
+    "sha256": "4aefa1cf247d897003a26287d92d13dfdea79f6177e64f5c9c343ea2db0456be",
+    "version": "2.0",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "cenarios.md": {

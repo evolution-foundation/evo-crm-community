@@ -191,8 +191,27 @@ class Worker:
             lambda k: self.calendar.call(row["id"], k, name, args),
             now=self.clock(), authority=self.authority,
         )
+        if mutable and result.get("sucesso"):
+            self.record_meeting(row, key, name, result)
         self.guard(row["id"], row["version"])
         return result
+
+    def record_meeting(self, row, agenda_key, name, result):
+        """The calendar already changed: tell the CRM even if the lead wrote again."""
+        status = {"agendar": "booked", "remarcar": "rescheduled", "cancelar": "cancelled"}[name]
+        slot = None if status == "cancelled" else result["horario_confirmado"]
+        key = f"{row['id']}:meeting:{agenda_key.rsplit(':', 1)[-1]}"
+        self.store.operation(
+            key,
+            row["id"],
+            "meeting",
+            {"status": status, "slot": slot},
+            lambda k: self.crm.command(
+                row["id"], row["version"], k, "meeting", status=status, slot=slot,
+                **(self.authority.data() if self.authority else {}),
+            ),
+            now=self.clock(), authority=self.authority,
+        )
 
     def tick(self):
         if not self.prepare():
@@ -329,6 +348,9 @@ class Worker:
                                         max_attempts=self.setting("runtime", "max_attempts", 3), authority=self.authority)
                 if self.snapshot else self.store.analyse_due(self.clock()))
         for row in rows:
+            if not self.policy.allows_analysis(row["phone"]):
+                self.store.finish(row["id"], row["version"], analysed=row["version"], analysis_lease=0)
+                continue
             execution = Execution(self.telemetry, self.snapshot, row, "analista", self.clock) if self.snapshot and self.telemetry else None
             status = "succeeded"
             try:
@@ -414,13 +436,6 @@ def consent(context, action, args):
 
 
 def analysis_labels(analysis):
-    labels = list(analysis.get("etiquetas", []))
-    mql = analysis.get("mql") or {}
-    criteria = mql.get("criterios") or {}
-    if mql.get("status") != "mql" or any(
-        criteria.get(k) != "elegivel"
-        for k in ("profissao", "atendimento_particular", "contexto_clinico")
-    ):
-        labels = [l for l in labels if l != "mql-declarado"]
-    # Meeting label requires a durable calendar receipt, never only analyst inference.
-    return [l for l in labels if l != "reuniao-agendada"]
+    # Qualification is a human call, and a meeting label needs a calendar receipt.
+    proven_only = {"mql-declarado", "reuniao-agendada"}
+    return [label for label in analysis.get("etiquetas", []) if label not in proven_only]
