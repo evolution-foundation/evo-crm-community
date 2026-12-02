@@ -402,8 +402,12 @@ class Worker:
 
 
 def consent(context, action, args):
-    """Conservative extra fence: latest user turn must affirm the requested mutation.
-    Provider ownership is still the authority; this never authorizes another contact's event.
+    """Conservative extra fence, bound to what the contact actually wrote.
+
+    Marcar e remarcar não pedem um "sim" extra: o e-mail digitado pelo próprio contato,
+    numa conversa sobre reunião, já é o pedido. Cancelar continua exigindo confirmação
+    explícita por ser destrutivo. Provider ownership is still the authority; this never
+    authorizes another contact's event.
     """
     messages = context["messages"]
     users = [m.get("content", "") for m in messages if m["role"] == "user"]
@@ -411,14 +415,14 @@ def consent(context, action, args):
     # Email must have appeared in the real user history, not only assistant/tool text.
     if args.get("email", "").lower() not in " ".join(users).lower():
         return False
-    recent = " ".join(m.get("content", "") for m in messages[-6:]).lower()
-    affirmative = bool(
-        re.search(
-            r"\b(sim|confirmo|confirmado|correto|certo|pode|quero|isso|combinado|ok)\b",
-            latest,
-        )
-    )
+    recent = " ".join(m.get("content", "") for m in messages[-8:]).lower()
     if action == "cancelar":
+        affirmative = bool(
+            re.search(
+                r"\b(sim|confirmo|confirmado|correto|certo|pode|quero|isso|combinado|ok)\b",
+                latest,
+            )
+        )
         previous = next(
             (
                 m.get("content", "").lower()
@@ -433,12 +437,8 @@ def consent(context, action, args):
             and ("certeza" in previous or "confirm" in previous)
         )
     if action == "remarcar":
-        return affirmative and bool(re.search(r"remarc|trocar|mudar", recent))
-    return (
-        affirmative
-        and ("@" in recent)
-        and bool(re.search(r"reunião|reuniao|convite|agend|horário|horario", recent))
-    )
+        return bool(re.search(r"remarc|trocar|mudar|outro horário|outro horario|reagend", recent))
+    return bool(re.search(r"reunião|reuniao|convite|agend|horário|horario", recent))
 
 
 def analysis_labels(analysis):

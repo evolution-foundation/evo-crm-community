@@ -1,20 +1,20 @@
 {
   "atendimento.md": {
     "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/prompt.md",
-    "sha256": "3089bdca7f5d110a3c278e764d7605326c9c22427a791171d35f7e63eb8f3592",
-    "version": "Verônica 2.0",
+    "sha256": "b195ccef3c8dc8b8142a092e1a8a8cead4ebb2294a9a920f5cda1143280526b7",
+    "version": "Verônica 2.3",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "acoes.json": {
     "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/acoes.json",
-    "sha256": "100535149778511a5c3ebe7405def90da6ab2540c4afa6ddcfcc510fa6f91678",
-    "version": "Verônica 2.0",
+    "sha256": "604d8c1def54a6950788ebbb7c7eed974cb698d4b949ed2e9c53e3102fb80acc",
+    "version": "Verônica 2.3",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "analista.md": {
     "source_path": "/Users/ricardohenrique/Projetos/Atividades da Vetorial/CRM e automação/Evo CRM/Agentes/agentes/veronica/analista.md",
-    "sha256": "a415c9954b9baae7b0bdafa5334bc6ec27ad772527184863f2efbf35c19d421a",
-    "version": "2.0",
+    "sha256": "b2bd90d82cec4066534181279a3e0453dadb01705de1f87f0e2f397811f8e854",
+    "version": "2.1",
     "copied_for": "Pacote de implantação; não é cópia da pasta privada fontes/"
   },
   "analista.json": {

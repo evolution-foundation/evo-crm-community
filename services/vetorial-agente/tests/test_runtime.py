@@ -421,3 +421,24 @@ def test_ignored_contact_is_logged_without_personal_data(rig, caplog):
     w.analyse()
     assert w.model.calls == 0
     assert not w.crm.sent
+
+
+def test_marcar_nao_exige_sim_extra_mas_exige_email_do_proprio_contato():
+    ctx = {"messages": [
+        {"role": "assistant", "content": "Amanhã (02/12) o Ricardo tem às 10h ou às 15h. Qual fica melhor?"},
+        {"role": "user", "content": "15h"},
+        {"role": "assistant", "content": "Perfeito. Qual e-mail devo usar para enviar o convite?"},
+        {"role": "user", "content": "teste@example.invalid"},
+    ]}
+    assert consent(ctx, "agendar", {"email": "teste@example.invalid"})
+    assert not consent(ctx, "agendar", {"email": "inventado@example.invalid"})
+    assert not consent({"messages": [{"role": "assistant", "content": "oi teste@example.invalid"}]}, "agendar", {"email": "teste@example.invalid"})
+
+
+def test_cancelar_continua_exigindo_confirmacao():
+    ctx = {"messages": [
+        {"role": "user", "content": "teste@example.invalid, quero cancelar"},
+        {"role": "assistant", "content": "Quer mesmo cancelar a reunião de amanhã?"},
+        {"role": "user", "content": "talvez depois"},
+    ]}
+    assert not consent(ctx, "cancelar", {"email": "teste@example.invalid"})

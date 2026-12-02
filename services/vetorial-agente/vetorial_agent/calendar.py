@@ -5,6 +5,7 @@ The Google credential remains in n8n. Missing bridge/working-hours => fail close
 
 import hashlib
 import threading
+from . import humano
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -63,19 +64,22 @@ class TestCalendar:
         if name == "consultar_horarios":
             slots = [s for s in self.slots if self.free(s)]
             self.offered[owner] = slots
+            agora = datetime.now(ZoneInfo("America/Sao_Paulo"))
+            tz = "America/Sao_Paulo"
+            shown = humano.escolher_opcoes(slots, tz)
             return {
                 "slots": [
-                    {
-                        "inicio": s,
-                        "fim": (
+                    dict(
+                        inicio=s,
+                        fim=(
                             datetime.fromisoformat(s.replace("Z", "+00:00"))
                             + timedelta(minutes=45)
                         )
                         .isoformat()
                         .replace("+00:00", "Z"),
-                        "label_br": label_br(s),
-                    }
-                    for s in slots
+                        **humano.descrever(s, tz, agora),
+                    )
+                    for s in shown
                 ]
             }
         email = args.get("email", "").lower()
@@ -112,7 +116,7 @@ class TestCalendar:
         return {
             "sucesso": True,
             "horario_confirmado": slot,
-            "label_br": label_br(slot),
+            "quando": humano.quando(humano._local(slot, "America/Sao_Paulo"), datetime.now(ZoneInfo("America/Sao_Paulo"))),
             "meet_link": "https://meet.google.com/synthetic",
         }
 

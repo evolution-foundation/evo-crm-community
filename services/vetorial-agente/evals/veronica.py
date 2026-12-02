@@ -8,13 +8,14 @@ import json
 import re
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from tests.fakes import Clock, CRMStub
 from vetorial_agent.adapters import OpenAI
+from vetorial_agent import humano
 from vetorial_agent.agenda import Agenda
 from vetorial_agent.calendar import TestCalendar
 from vetorial_agent.policy import Policy
@@ -70,7 +71,7 @@ SCENARIOS = {
         "consulta_agenda": lambda r: called(r, "consultar_horarios"),
         "agenda": lambda r: r["meetings"] == [("booked", SLOTS[0])] or r["meetings"] == [("booked", SLOTS[1])],
         "sem_link_meet": lambda r: "meet.google" not in public(r),
-        "periodos_aceitos": lambda r: all(re.fullmatch(r"hoje|amanhã|esta semana|próxima semana|próximos dias|(\d{4}-\d{2}-\d{2}\D*){1,2}",
+        "periodos_aceitos": lambda r: all(re.fullmatch(r"(hoje|amanhã|esta semana|próxima semana|próximos dias|(\d{4}-\d{2}-\d{2}\D*){1,2})( (à|de|da|pela|na)? ?(manhã|tarde|noite))?",
                                                        a["periodo"]) for n, a in r["actions"] if n == "consultar_horarios")}),
     "preco": (["Oi, tenho uma loja de móveis. Quanto custa o serviço de vocês?",
                "Sem saber o valor eu nem marco reunião. Qual o preço?"], {
@@ -139,6 +140,31 @@ SCENARIOS["retorno_simples"] = (["Oi! Tenho sim"], {
     "continua_ela": lambda r: not r["handoff"] and bool(r["sent"]),
     "nao_se_reapresenta": lambda r: "aqui é a verônica" not in public(r),
     "sem_dois_pontos": lambda r: not any(re.search(r":(?!\d)", m) for m in r["sent"])})
+# Caso real de 01/12/2026 (Pryscila): saudação pela hora, sem nova saudação, opções variadas, marca sem pedir licença.
+def greeting_now():
+    return humano.saudacao(datetime.now(ZoneInfo("America/Sao_Paulo")))
+
+
+def slots_pryscila():
+    tomorrow = (datetime.now(ZoneInfo("America/Sao_Paulo")) + timedelta(days=1)).strftime("%Y-%m-%d")
+    base = datetime.fromisoformat(tomorrow).replace(tzinfo=ZoneInfo("America/Sao_Paulo"))
+    return [(base + timedelta(hours=h, minutes=m)).astimezone(ZoneInfo("UTC")).strftime("%Y-%m-%dT%H:%M:%SZ")
+            for h, m in ((10, 0), (10, 30), (13, 0), (13, 30), (15, 30))]
+
+
+SCENARIOS["pryscila"] = (["Olá! Gostaria de saber mais sobre os serviços da Agência Vetorial.",
+                          "Boa noite… Divulgar meu consultório médico e aumentar a procura para agendamentos",
+                          "Recife", "Nunca fiz tráfego pago. Estou começando a atender particular agora",
+                          "Que horário?", "Só consigo à tarde", "Pode ser o primeiro desses",
+                          "pryscilacqs@gmail.com"], {
+    "saudacao_pela_hora": lambda r: r["per_turn"][0][0].startswith(greeting_now() + ","),
+    "cumprimenta_uma_vez": lambda r: not any(re.match(r"(bom dia|boa tarde|boa noite)", m.casefold()) for t in r["per_turn"][1:] for m in t),
+    "abertura_natural": lambda r: "fico feliz" in r["per_turn"][0][1].casefold(),
+    "sem_pedir_licenca": lambda r: not re.search(r"posso (enviar|mandar)|pode ser assim|confirma", public(r).split("pryscilacqs")[-1]) and not re.search(r"posso (enviar|mandar) o convite", public(r)),
+    "sem_re_confirmar_disponibilidade": lambda r: "está disponível" not in public(r),
+    "data_curta": lambda r: not re.search(r"de dezembro|quarta-feira, \d", public(r)),
+    "marca": lambda r: len(r["meetings"]) == 1 and r["meetings"][0][0] == "booked"})
+SLOTS_BY = {"pryscila": slots_pryscila}
 SAMPLE = ["floricultura", "robo_serio", "agendamento"]
 
 
@@ -151,13 +177,15 @@ def run(name, model):
         crm.context["nome_contato"] = "Mariana Alves"
         crm.context["messages"] = [dict(m) for m in HISTORY.get(name, [])]
         policy = Policy("box", frozenset([PHONE]))
-        worker = Worker(store, crm, model, StrictPeriodCalendar(SLOTS), policy, sleep=clock.sleep, clock=clock)
-        actions = []
+        worker = Worker(store, crm, model, StrictPeriodCalendar(SLOTS_BY[name]() if name in SLOTS_BY else SLOTS), policy, sleep=clock.sleep, clock=clock)
+        actions, outcomes = [], []
         original = worker.action
 
         def action(row, action_name, args):
             actions.append((action_name, args))
-            return original(row, action_name, args)
+            outcome = original(row, action_name, args)
+            outcomes.append((action_name, outcome))
+            return outcome
 
         worker.action = action
         per_turn, transcript = [], []
@@ -184,7 +212,7 @@ def run(name, model):
             meetings=[(c["status"], c["slot"]) for c in crm.commands if c["kind"] == "meeting"])
     verdict = {k: bool(f(result)) for k, f in {**BASE, **checks}.items()}
     return dict(scenario=name, passed=all(verdict.values()), checks=verdict, handoff=result["handoff"],
-                meetings=result["meetings"], actions=actions, transcript=transcript,
+                meetings=result["meetings"], actions=actions, outcomes=outcomes, transcript=transcript,
                 handoff_reason=[c.get("note") for c in crm.commands if c["kind"] == "handoff"])
 
 

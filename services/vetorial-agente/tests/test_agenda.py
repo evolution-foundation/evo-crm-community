@@ -293,3 +293,26 @@ def test_calendly_network_error_fails_closed():
     source = CalendlyAvailability("x" * 40, ET, get=boom, now=lambda: NOW)
     with pytest.raises(RuntimeError):
         source.slots(NOW, NOW + timedelta(days=1))
+
+
+def test_oferta_traz_poucas_opcoes_com_data_falada_e_valida_qualquer_horario_real(rig):
+    a, g = rig
+    r = a.call("c", "o", "consultar_horarios", {"periodo": "próxima semana"})
+    assert 1 <= len(r["slots"]) <= 3
+    assert all({"dia", "hora", "periodo_do_dia", "quando"} <= set(s) and "label_br" not in s for s in r["slots"])
+    assert r["horarios_livres_no_periodo"] >= len(r["slots"])
+
+
+def test_periodo_com_parte_do_dia(rig):
+    a, g = rig
+    r = a.call("c", "p", "consultar_horarios", {"periodo": "2026-11-19 à tarde"})
+    assert r["slots"] and all(s["periodo_do_dia"] == "tarde" for s in r["slots"])
+    r = a.call("c", "m", "consultar_horarios", {"periodo": "2026-11-19 de manhã"})
+    assert r["slots"] == []
+
+
+def test_confirmacao_do_agendamento_usa_data_falada(rig):
+    a, g = rig
+    offer(a)
+    r = book(a)
+    assert r["sucesso"] and r["quando"].endswith("às 14h") and "label_br" not in r

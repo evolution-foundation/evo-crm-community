@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import Table, Column, String, JSON, select
 from .store import meta
 from .calendar import label_br
+from . import humano
 from .configuration import ConfigurationUnavailable
 
 locks = Table("calendar_locks", meta, Column("id", String, primary_key=True))
@@ -223,8 +224,13 @@ class Agenda:
             if datetime.fromisoformat(s.replace("Z", "+00:00")) >= lo
         ]
 
+    PARTES = {"manhã": "manhã", "manha": "manhã", "tarde": "tarde", "noite": "noite"}
+
+    def parte_pedida(self, text):
+        return next((v for k, v in self.PARTES.items() if re.search(rf"\b{k}\b", text.lower())), None)
+
     def period(self, text):
-        text = text.lower().strip()
+        text = re.sub(r"\b(de |da |à |a |pela |na )?(manhã|manha|tarde|noite)\b", "", text.lower()).strip()
         tz = ZoneInfo(self.timezone)
         day = (
             self.clock()
@@ -290,8 +296,8 @@ class Agenda:
     def execute(self, c, owner, key, name, args):
         now = self.clock()
         if name == "consultar_horarios":
-            # Free-text period narrows the conversational request; offer only real configured slots.
-            # Return a bounded real 14-day window with explicit range, never pretend parsed dates.
+            # O período pedido restringe os horários reais; o modelo recebe poucas opções
+            # variadas, já com a data falada. Todos os horários reais ficam na oferta para validar o agendamento.
             bounds = self.period(args["periodo"])
             if bounds is None:
                 return {
@@ -300,9 +306,11 @@ class Agenda:
                     "erro": "periodo_nao_suportado_use_esta_ou_proxima_semana",
                 }
             # Calendly already excludes Ricardo's busy time; Google is rechecked on booking.
-            available = self.candidates(*bounds)[:8]
+            parte = self.parte_pedida(args["periodo"])
+            everything = humano.filtrar_parte_do_dia(self.candidates(*bounds), parte, self.timezone)[:60]
+            shown = humano.escolher_opcoes(everything, self.timezone)
             data = dict(
-                slots=available, expires=(now + timedelta(milliseconds=self.runtime.get("slot_validity_ms", 600000))).timestamp()
+                slots=everything, expires=(now + timedelta(milliseconds=self.runtime.get("slot_validity_ms", 600000))).timestamp()
             )
             if self.authority:
                 data["configuration"] = self.authority.data()
@@ -313,17 +321,18 @@ class Agenda:
             )
             return {
                 "slots": [
-                    {
-                        "inicio": s,
-                        "fim": self.iso(
+                    dict(
+                        inicio=s,
+                        fim=self.iso(
                             datetime.fromisoformat(s.replace("Z", "+00:00"))
                             + timedelta(minutes=self.minutes)
                         ),
-                        "label_br": label_br(s),
-                    }
-                    for s in available
+                        **humano.descrever(s, self.timezone, now),
+                    )
+                    for s in shown
                 ],
-                "janela_consultada": "Próximos 14 dias, horários livres da agenda de Ricardo; selecione dentro desta janela.",
+                "horarios_livres_no_periodo": len(everything),
+                "janela_consultada": "Horários livres da agenda de Ricardo. Ofereça os de slots, falados como em quando; se a pessoa preferir outro dia ou período, consulte de novo.",
             }
         email = args["email"].lower()
         owned = list(
@@ -434,6 +443,6 @@ class Agenda:
         return {
             "sucesso": True,
             "horario_confirmado": slot,
-            "label_br": label_br(slot),
+            "quando": humano.quando(humano._local(slot, self.timezone), self.clock().astimezone(ZoneInfo(self.timezone))),
             "meet_link": meet,
         }

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Contrato de ações — Verônica v2.0",
+  "title": "Contrato de ações — Verônica v2.3",
   "description": "Ações que o agente pode chamar. Nomes exatos; o runtime implementa.",
   "definitions": {
     "iso8601_utc": {
@@ -11,7 +11,7 @@
   },
   "actions": {
     "consultar_horarios": {
-      "description": "Consulta horários livres na agenda da reunião. Chame antes de oferecer qualquer horário.",
+      "description": "Consulta horários livres na agenda da reunião e devolve poucas opções já escolhidas, com a data falada. Chame antes de oferecer qualquer horário.",
       "parameters": {
         "type": "object",
         "required": [
@@ -20,7 +20,7 @@
         "properties": {
           "periodo": {
             "type": "string",
-            "description": "Use exatamente um destes: 'hoje', 'amanhã', 'esta semana', 'próxima semana', 'próximos dias', ou uma data AAAA-MM-DD (ou duas, início e fim). Qualquer outro texto é recusado."
+            "description": "Use um destes: 'hoje', 'amanhã', 'esta semana', 'próxima semana', 'próximos dias', ou uma data AAAA-MM-DD (ou duas, início e fim). Pode acrescentar a parte do dia que a pessoa pediu, como 'amanhã à tarde' ou '2026-12-03 de manhã'. Qualquer outro texto é recusado."
           }
         }
       },
@@ -38,17 +38,36 @@
                 "fim": {
                   "$ref": "#/definitions/iso8601_utc"
                 },
-                "label_br": {
+                "dia": {
                   "type": "string",
-                  "description": "Rótulo em português para exibir ao lead (ex: 'terça-feira, 18 de novembro, às 14h')"
+                  "description": "Dia como se fala (ex: 'amanhã (02/12)', 'quinta-feira (03/12)')"
+                },
+                "hora": {
+                  "type": "string",
+                  "description": "Hora como se fala (ex: '10h', '13h30')"
+                },
+                "periodo_do_dia": {
+                  "type": "string",
+                  "description": "manhã, tarde ou noite"
+                },
+                "quando": {
+                  "type": "string",
+                  "description": "Dia e hora prontos para dizer ao lead (ex: 'amanhã (02/12) às 13h30')"
                 }
               },
               "required": [
                 "inicio",
                 "fim",
-                "label_br"
+                "dia",
+                "hora",
+                "periodo_do_dia",
+                "quando"
               ]
             }
+          },
+          "horarios_livres_no_periodo": {
+            "type": "integer",
+            "description": "Quantos horários livres existem no período consultado, além dos oferecidos"
           }
         },
         "required": [
@@ -57,7 +76,7 @@
       }
     },
     "agendar": {
-      "description": "Agenda a reunião de 45 min, cria o Google Meet e envia o convite ao e-mail do contato.",
+      "description": "Agenda a reunião de 45 min, cria o Google Meet e envia o convite ao e-mail do contato. Chame assim que tiver o horário escolhido e o e-mail da pessoa, sem pedir outra confirmação.",
       "parameters": {
         "type": "object",
         "required": [
@@ -97,6 +116,10 @@
           "erro": {
             "type": "string",
             "description": "Presente apenas se sucesso=false. Ex: 'horário indisponível'"
+          },
+          "quando": {
+            "type": "string",
+            "description": "Dia e hora prontos para confirmar ao lead (ex: 'amanhã (02/12) às 13h30')"
           }
         },
         "required": [
