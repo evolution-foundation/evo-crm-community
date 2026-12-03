@@ -110,3 +110,13 @@ A8 aprovou Luna para piloto supervisionado, exclusivamente no telefone pessoal r
 `deploy/agent-control.py pilot|all|off` atualiza somente as três stacks do piloto pelo Portainer. `pilot` restringe atendimento e analista a Ricardo; `all` exige decisão posterior dele, preserva exclusões de equipe/contatos bloqueados e a caixa fixa; `off` fecha envio e zera somente o runtime. `VETORIAL_AGENT_ALL_CONTACTS` é false por padrão, sem curinga na lista. O comando não retoma conversas pausadas: retomada continua explícita via `ia-ativa`. Erro parcial deve ser seguido de `off`; as permissões do CRM e runtime precisam coincidir antes de atender. Segredos são carregados em memória e nunca entram em argumentos de subprocessos.
 
 A14 encontrou depois a correção contemporânea do estado: a conta certa é ricardohenrique-hfer3, usando CALENDLY_TOKEN_RICARDO, não o token legado que retornava400. Runtime consultou18 horários reais. Configuração de produção usa secret versionado vetorial_agent_calendly_ricardo_a14 no mesmo target; Google45min permanece. Gateway validado somente em leitura pela A14; o teste externo de Sonnet no estado canônico comprovou conflito/liberação. A primeira reunião pelo atendimento depende do teste iniciado por Ricardo.
+
+## Funis
+
+Cada contato pode estar em um funil de venda. Quem decide é o CRM (`VetorialAgent::Funnel`), por dados; o runtime recebe só o nome (`funil`) e anexa ao prompt do atendimento o roteiro de `vetorial_agent/funis/<nome>.md`. Sem funil, vale o prompt publicado (pessoa que procurou a Vetorial).
+
+Funil novo: uma regra no CRM, um arquivo de roteiro aqui (o que fizemos, para quem, qual é a oferta, como conduzir) e cenários em `evals/veronica.py`. Num cartão, o campo `funil` força um funil ou desliga (`nenhum`).
+
+| Funil | Quem entra | Roteiro |
+|---|---|---|
+| `amh-social-selling` | Baixou o material AMH e foi qualificado pelas respostas (MQL) | `funis/amh-social-selling.md` |

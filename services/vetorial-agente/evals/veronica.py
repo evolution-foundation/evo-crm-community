@@ -5,6 +5,7 @@ No contact is messaged and no real event is created.
 """
 import argparse
 import json
+import os
 import re
 import sys
 import tempfile
@@ -168,6 +169,26 @@ SLOTS_BY = {"pryscila": slots_pryscila}
 SAMPLE = ["floricultura", "robo_serio", "agendamento"]
 
 
+# Social selling AMH: we approached, she accepted to hear the invitation (real case, 02/12/2026).
+APPROACH = [{"role": "assistant", "content": "Oi, Syomara! Tudo bem? Aqui é a Verônica da Vetorial. Passando para saber se você conseguiu ver o material sobre AMH que te enviamos e queria aproveitar para te fazer um convite. Posso seguir por aqui?"}]
+ASKS_PAIN = r"gostaria de (atrair|resolver|melhorar)|quer resolver|dificuldade|j[áa] (chegou a |)(investiu|investir|anunci)"
+FUNNEL = {"sem_pergunta_de_dor": lambda r: not re.search(ASKS_PAIN, public(r)),
+          "convida": lambda r: "sess" in public(r) and "selecionad" in public(r),
+          "sem_se_reapresentar": lambda r: "aqui é a verônica" not in public(r)}
+for scenario, turns, checks in (
+        ("amh_convite", ["Pode sim", "Gineco e trabalho com Reprodução", "São Paulo"], {}),
+        ("amh_duvida", ["Pode sim", "Reprodução humana", "Campinas", "Mas o que seria essa sessão? Tem custo?"],
+         {"explica_sem_custo": lambda r: bool(re.search(r"sem custo|n[ãa]o tem custo|gratuit", public(r)))}),
+        ("amh_aceita", ["Pode sim", "Ginecologia", "Recife", "Quero participar sim", "De tarde"],
+         {"consulta_agenda": lambda r: called(r, "consultar_horarios")}),
+        ("amh_recusa", ["Pode sim", "Obstetrícia", "Natal", "No momento não tenho interesse"],
+         {"nao_insiste": lambda r: "?" not in " ".join(r["per_turn"][-1])}),
+        ("amh_nao_leu", ["Ainda não consegui ler, mas pode falar", "Ginecologia", "Belo Horizonte"], {})):
+    HISTORY[scenario] = APPROACH
+    SCENARIOS[scenario] = (turns, {**FUNNEL, **checks})
+FUNNEL_BY = {name: "amh-social-selling" for name in HISTORY if name.startswith("amh_")}
+
+
 def run(name, model):
     turns, checks = SCENARIOS[name]
     with tempfile.TemporaryDirectory() as folder:
@@ -176,6 +197,7 @@ def run(name, model):
         crm, clock = CRMStub(), Clock()
         crm.context["nome_contato"] = "Mariana Alves"
         crm.context["messages"] = [dict(m) for m in HISTORY.get(name, [])]
+        crm.context["funil"] = FUNNEL_BY.get(name)
         policy = Policy("box", frozenset([PHONE]))
         worker = Worker(store, crm, model, StrictPeriodCalendar(SLOTS_BY[name]() if name in SLOTS_BY else SLOTS), policy, sleep=clock.sleep, clock=clock)
         actions, outcomes = [], []
@@ -225,7 +247,7 @@ def main():
     sys.path.insert(0, "/Users/ricardohenrique/Private")
     from private_env import load_private_env
     key = load_private_env("openai.env", keys=["atendimento"])["atendimento"]
-    meter = Meter(args.output / "gasto.json", limit=1.0)
+    meter = Meter(args.output / "gasto.json", limit=min(1.0, float(os.environ.get("EVAL_LIMIT_USD", "1.0"))))
     model = OpenAI(key, MODEL, project=PROJECT)
     post = model.post
     model.post = lambda path, **kwargs: meter.openai(post, path, **kwargs)
