@@ -174,6 +174,8 @@ APPROACH = [{"role": "assistant", "content": "Oi, Syomara! Tudo bem? Aqui é a V
 ASKS_PAIN = r"gostaria de (atrair|resolver|melhorar)|quer resolver|dificuldade|j[áa] (chegou a |)(investiu|investir|anunci)"
 FUNNEL = {"sem_pergunta_de_dor": lambda r: not re.search(ASKS_PAIN, public(r)),
           "convida": lambda r: "sess" in public(r) and "selecionad" in public(r),
+          "assunto_claro": lambda r: "pacientes particulares" in public(r) and "an" in public(r),
+          "sem_termo_vago": lambda r: not re.search(r"estrat[ée]gic|atualiza|cadastro|suas respostas", public(r)),
           "sem_se_reapresentar": lambda r: "aqui é a verônica" not in public(r)}
 for scenario, turns, checks in (
         ("amh_convite", ["Pode sim", "Gineco e trabalho com Reprodução", "São Paulo"], {}),
