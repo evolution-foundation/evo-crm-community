@@ -154,7 +154,8 @@ class Store:
                     attempts=0,
                     analysis_attempts=0,
                     analysis_lease=0,
-                    draft=None,
+                    # A reply already prepared is still delivered when the contact writes again.
+                    draft=row["draft"] if event["kind"] == "incoming" and not paused else None,
                     reason=None if not paused else event["kind"],
                 )
             )
@@ -317,6 +318,16 @@ class Store:
                 )
                 .values(**values)
             )
+
+    def replace_draft(self, ident, version, draft, **values):
+        """Settle the draft prepared for `version`, even if newer messages already arrived."""
+        with self.engine.begin() as c:
+            row = c.execute(
+                select(conversations).where(conversations.c.id == ident).with_for_update()
+            ).mappings().first()
+            if not row or not row["draft"] or row["draft"].get("version") != version:
+                return
+            c.execute(conversations.update().where(conversations.c.id == ident).values(draft=draft, **values))
 
     def result(self, key):
         with self.engine.connect() as c:

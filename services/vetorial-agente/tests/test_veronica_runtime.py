@@ -2,7 +2,7 @@ import pytest
 from vetorial_agent.adapters import OpenAI
 from vetorial_agent.policy import Policy
 from vetorial_agent.runtime import analysis_labels
-from .test_runtime import rig, seed  # noqa: F401  (pytest fixture)
+from .test_runtime import POLICY, event, rig, seed  # noqa: F401  (pytest fixture)
 
 SLOT = "2026-11-18T17:00:00Z"
 OTHER = "2026-11-19T17:00:00Z"
@@ -133,3 +133,64 @@ def test_whatsapp_voice_note_types_are_transcribed(mime):
     model = OpenAI("k" * 40, "m", project="proj_test", transcription=Speech())
     assert model.media(mime, "T2dnUw==") == "oi"
     assert seen == ["audio/ogg"]
+
+
+def mid_send(w, c, kind="incoming", floor=1):
+    """Something happens right after the first block of the reply goes out."""
+    seed(w, c)
+    w.crm.context["messages"] = [{"id": "u1", "role": "user", "content": "Sou ginecologista"}]
+    original = w.crm.command
+
+    def command(ident, version, key, k, **payload):
+        # The real CRM accepts the older version while only the contact wrote.
+        current, hook = w.crm.context["version"], w.crm.hook
+        w.crm.context["version"], w.crm.hook = version, None
+        result = original(ident, version, key, k, **payload)
+        w.crm.context["version"], w.crm.hook = current, hook
+        if hook:
+            hook(k)
+        return result
+
+    w.crm.command = command
+
+    def hook(k):
+        if k == "send" and len(w.crm.sent) == 1:
+            w.crm.context["messages"] += [
+                {"id": "a1", "role": "assistant", "content": "Olá"},
+                {"id": "u2", "role": "user", "content": "Em São Paulo"},
+            ]
+            w.crm.context.update(version=2, reply_floor=floor, paused=kind == "human")
+            w.store.ingest(event(2, kind=kind), POLICY, c())
+
+    w.crm.hook = hook
+    c.now += 20
+    assert w.tick()
+
+
+def test_new_message_during_sending_waits_for_the_rest_then_gets_its_own_reply(rig):
+    w, c = rig
+    mid_send(w, c)
+    assert w.crm.sent == ["Olá", "Como está a captação?"]
+    w.crm.context["messages"].append({"id": "a2", "role": "assistant", "content": "Como está a captação?"})
+    w.model.output = {"acao": "responder", "mensagens": ["São Paulo, ótimo"], "motivo_interno": "t"}
+    c.now += 20
+    assert w.tick()
+    assert w.model.contexts[-1]["messages"][-1]["id"] == "u2"
+    assert w.crm.sent[-1] == "São Paulo, ótimo"
+    c.now += 60
+    assert not w.tick() and w.model.calls == 2
+
+
+def test_a_person_taking_over_still_stops_the_remaining_blocks(rig):
+    w, c = rig
+    mid_send(w, c, kind="human", floor=2)
+    assert w.crm.sent == ["Olá"]
+    c.now += 60
+    assert not w.tick()
+
+
+def test_crm_refusing_the_older_reply_drops_it_and_answers_the_new_message(rig):
+    w, c = rig
+    mid_send(w, c, floor=2)
+    assert w.crm.sent == ["Olá"]
+    assert w.store.get("conv")["draft"] is None

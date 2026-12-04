@@ -75,15 +75,18 @@ class Worker:
             raise Stale()
 
 
-    def guard(self, ident, version, analysis=False):
+    def guard(self, ident, version, analysis=False, finishing=False):
         self.check_configuration()
         row = self.store.get(ident)
-        if row is None or row["version"] != version or (row["paused"] and not analysis):
+        moved = row is not None and row["version"] != version
+        if row is None or (moved and not finishing) or (row["paused"] and not analysis):
             raise Stale()
         if analysis and not self.policy.allows_analysis(row["phone"]):
             raise Stale()
         state = self.crm.request(ident)
-        if state["version"] != version or (
+        # While finishing a prepared reply, only new messages from the contact may have happened.
+        newer_only = finishing and state.get("reply_floor", state["version"]) <= version
+        if (state["version"] != version and not newer_only) or (
             not state.get("analysis_allowed", state.get("eligible", state["allowed"]))
             if analysis
             else state["paused"] or not state["allowed"]
@@ -92,7 +95,8 @@ class Worker:
         return state
 
     def command(self, row, suffix, kind, **payload):
-        self.guard(row["id"], row["version"], analysis=kind == "analysis")
+        self.guard(row["id"], row["version"], analysis=kind == "analysis",
+                   finishing=row.get("finishing", False) and kind in ("typing", "send", "handoff"))
         key = f"{row['id']}:{row['version']}:{suffix}"
         if self.authority:
             payload = dict(payload, **self.authority.data())
@@ -106,9 +110,16 @@ class Worker:
             now=self.clock(), authority=self.authority,
         )
 
-    def context(self, row, analysis=False):
+    def context(self, row, analysis=False, seen=None):
         self.guard(row["id"], row["version"], analysis=analysis)
         context = self.crm.history(row["id"])
+        if seen:
+            # Messages that arrived while the last reply was going out still await an answer.
+            late = [m for m in context["messages"] if m.get("role") == "user" and m.get("id") not in seen]
+            first_seen = next((i for i, m in enumerate(context["messages"]) if m.get("id") in seen), None)
+            if first_seen is not None:
+                late = [m for m in late if context["messages"].index(m) > first_seen]
+                context["messages"] = [m for m in context["messages"] if m not in late] + late
         if context["version"] != row["version"] or (
             not context.get("analysis_allowed", context.get("eligible", context["allowed"]))
             if analysis
@@ -237,6 +248,12 @@ class Worker:
                if self.authority else self.store.claim(self.clock()))
         if not row:
             return False
+        draft = row.get("draft") or {}
+        if draft.get("output") and not draft.get("sent") and (
+            not self.snapshot or draft.get("configuration") == self.snapshot.fence()
+        ):
+            # Finish what was already prepared before looking at newer messages.
+            row = dict(row, version=draft["version"])
         ident, version = row["id"], row["version"]
         execution = Execution(self.telemetry, self.snapshot, row, "atendimento", self.clock) if self.snapshot and self.telemetry else None
         status = "succeeded"
@@ -245,9 +262,9 @@ class Worker:
                 status = "discarded"
                 self.store.finish(ident, version, paused=True, reason="politica")
                 return True
-            draft = row.get("draft")
-            if not draft or draft.get("version") != version or (self.snapshot and draft.get("configuration") != self.snapshot.fence()):
-                context = self.context(row)
+            draft = row.get("draft") or {}
+            if not draft.get("output") or draft.get("sent") or draft.get("version") != version or (self.snapshot and draft.get("configuration") != self.snapshot.fence()):
+                context = self.context(row, seen=draft.get("seen"))
                 if not context["messages"] or context["messages"][-1]["role"] != "user":
                     # Nobody is waiting: never start or reopen a conversation on our own.
                     status = "discarded"
@@ -265,9 +282,11 @@ class Worker:
                     **({"configuration": self.authority.data()} if self.authority else {}),
                     "output": output,
                     "handoff": row.get("handoff"),
+                    "seen": [m["id"] for m in context["messages"] if m.get("role") == "user" and m.get("id")],
                 }
                 self.store.finish(ident, version, draft=draft)
             output = draft["output"]
+            row = dict(row, finishing=True)
             for index, block in enumerate(output["mensagens"]):
                 suffix = f"block:{index}"
                 key = f"{ident}:{version}:{suffix}"
@@ -297,7 +316,7 @@ class Worker:
                 while remaining > 0:
                     self.sleep(min(interval, remaining))
                     remaining -= interval
-                    self.guard(ident, version)
+                    self.guard(ident, version, finishing=True)
                 receipt = self.command(row, suffix, "send", text=block)
                 if receipt.get("status") != "sent":
                     raise PendingReceipt()
@@ -311,7 +330,7 @@ class Worker:
                     note=draft["handoff"],
                     labels=["pediu-humano"],
                 )
-            elif output["acao"] == "encerrar_silencioso":
+            elif output["acao"] == "encerrar_silencioso" and self.store.get(ident)["version"] == version:
                 self.command(
                     row,
                     "silent",
@@ -319,9 +338,8 @@ class Worker:
                     note=output["motivo_interno"],
                     labels=["fora-de-escopo"],
                 )
-            self.store.finish(
-                ident, version, done=version, lease=0, last_event=self.clock()
-            )
+            self.store.finish(ident, version, last_event=self.clock())
+            self.store.replace_draft(ident, version, dict(draft, sent=True), done=version, lease=0)
         except ConfigurationUnavailable:
             status = "discarded"
             # No retries/handoff while control is unavailable. Preserve draft and queue.
@@ -337,7 +355,8 @@ class Worker:
             )
         except Stale:
             status = "discarded"
-            self.store.finish(ident, version, draft=None, lease=self.clock() + 2)
+            self.store.finish(ident, version, lease=self.clock() + 2)
+            self.store.replace_draft(ident, version, None)
         except Exception as error:
             status = "failed"
             # No exception payloads: provider errors can contain PII/headers.
