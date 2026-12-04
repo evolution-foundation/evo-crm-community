@@ -159,6 +159,9 @@ class CRM:
         return self.request(ident, dict(key=key, version=version, kind=kind, **payload))
 
 
+AUDIO_TYPES = ("audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/webm", "audio/x-wav")
+
+
 class OpenAI:
     def __init__(self, key, model, project=None, transcription=None, analyst_model=None, snapshot=None, authority=None):
         self.authority = authority
@@ -324,17 +327,18 @@ class OpenAI:
             if len(reader.pages) > runtime.get("pdf_pages", 40) or reader.is_encrypted:
                 raise ValueError("pdf_limite")
             return "\n".join((p.extract_text() or "") for p in reader.pages)[:40000]
-        if mime.startswith("audio/") and mime in (
-            "audio/ogg",
-            "audio/mpeg",
-            "audio/mp4",
-            "audio/wav",
-            "audio/webm",
-            "audio/x-wav",
-        ):
+        if mime.startswith("audio/"):
+            # WhatsApp voice notes arrive as "audio/opus" or "audio/ogg; codecs=opus".
+            kind = mime.split(";")[0].strip().lower()
+            kind = "audio/ogg" if kind == "audio/opus" else kind
+            if kind not in AUDIO_TYPES:
+                raise ValueError("mime_nao_permitido")
             if self.transcription is None:
                 raise RuntimeError("groq_nao_configurada")
-            return self.transcription.transcribe(mime, raw)
+            text = self.transcription.transcribe(kind, raw)
+            if not text.strip():
+                raise RuntimeError("transcricao_vazia")
+            return text
         if mime in ("image/png", "image/jpeg", "image/webp"):
             d = self.post(
                 "/responses",

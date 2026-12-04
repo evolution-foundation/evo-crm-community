@@ -22,6 +22,10 @@ class PendingReceipt(Exception):
     pass
 
 
+class AudioUnheard(Exception):
+    """An audio waiting for an answer could not be transcribed."""
+
+
 class Worker:
     def __init__(
         self, store, crm, model, calendar, policy, sleep=time.sleep, clock=time.time,
@@ -114,11 +118,21 @@ class Worker:
         if len(context["messages"]) > self.setting("runtime", "history_messages", 1000):
             raise ValueError("historico_excede_limite")
         media_count = 0
-        for message in context["messages"]:
+        # What the contact sent since our last reply: this is what we are about to answer.
+        pending = 0
+        for message in reversed(context["messages"]):
+            if message.get("role") != "user":
+                break
+            pending += 1
+        # Newest first, so a long history never leaves the latest audio out of the media limit.
+        for age, message in enumerate(reversed(context["messages"])):
+            must_hear = not analysis and age < pending
             for attachment in message.get("attachments", []):
                 self.guard(row["id"], row["version"], analysis=analysis)
                 media_count += 1
                 if media_count > self.setting("runtime", "media_items", 10) or attachment.get("bytes", 0) > self.setting("runtime", "attachment_bytes", 20 * 1024 * 1024):
+                    if must_hear and attachment.get("mime", "").startswith("audio/"):
+                        raise AudioUnheard()
                     message["media_unavailable"] = True
                     continue
                 try:
@@ -148,7 +162,10 @@ class Worker:
                     message.setdefault("media_text", []).append(result["text"])
                 except ConfigurationUnavailable:
                     raise
-                except (ValueError, RuntimeError):
+                except (ValueError, RuntimeError) as error:
+                    # Our failure, never the contact's problem: retry, then hand to a person.
+                    if must_hear and attachment.get("mime", "").startswith("audio/"):
+                        raise AudioUnheard() from error
                     message["media_unavailable"] = True
         return context
 
@@ -321,7 +338,7 @@ class Worker:
         except Stale:
             status = "discarded"
             self.store.finish(ident, version, draft=None, lease=self.clock() + 2)
-        except Exception:
+        except Exception as error:
             status = "failed"
             # No exception payloads: provider errors can contain PII/headers.
             if row["attempts"] >= self.setting("runtime", "max_attempts", 3):
@@ -330,7 +347,9 @@ class Worker:
                         row,
                         "runtime-error",
                         "handoff",
-                        note="Três tentativas sem conclusão; revisão humana necessária.",
+                        note=("Não consegui transcrever o áudio do contato; ouça e responda. Nada foi enviado a ele."
+                              if isinstance(error, AudioUnheard)
+                              else "Três tentativas sem conclusão; revisão humana necessária."),
                         labels=["pediu-humano"],
                     )
                 except Exception:

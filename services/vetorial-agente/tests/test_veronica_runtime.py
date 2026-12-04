@@ -1,4 +1,5 @@
 import pytest
+from vetorial_agent.adapters import OpenAI
 from vetorial_agent.policy import Policy
 from vetorial_agent.runtime import analysis_labels
 from .test_runtime import rig, seed  # noqa: F401  (pytest fixture)
@@ -73,3 +74,62 @@ def test_analysis_outside_policy_is_closed_without_calling_the_model(rig):
 @pytest.mark.parametrize("label", ["mql-declarado", "reuniao-agendada"])
 def test_analyst_never_sets_labels_that_need_proof(label):
     assert analysis_labels({"etiquetas": [label, "aguardando-lead"]}) == ["aguardando-lead"]
+
+
+def audio_turn(w, c, mime="audio/opus"):
+    seed(w, c, audio=True)
+    w.crm.context["messages"] = [
+        {"role": "assistant", "content": "Gostaria de participar?"},
+        {"role": "user", "content": "", "attachments": [{"id": "a1", "mime": mime, "bytes": 10}]},
+    ]
+    c.now += 30
+
+
+def test_unheard_audio_goes_to_a_person_and_never_asks_the_contact(rig):
+    w, c = rig
+    audio_turn(w, c)
+
+    def fail(mime, data):
+        raise RuntimeError("groq_status_500")
+
+    w.model.media = fail
+    for _ in range(3):
+        assert w.tick()
+        c.now += 20
+    assert w.crm.sent == [] and w.model.calls == 0
+    (handoff,) = [x for x in w.crm.commands if x["kind"] == "handoff"]
+    assert "áudio" in handoff["note"]
+    assert w.store.get("conv")["paused"]
+
+
+def test_audio_recovers_on_retry(rig):
+    w, c = rig
+    audio_turn(w, c)
+    answers = iter([RuntimeError("groq_status_500"), "não tenho interesse"])
+
+    def media(mime, data):
+        value = next(answers)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    w.model.media = media
+    w.tick()
+    c.now += 20
+    w.tick()
+    assert w.model.contexts[-1]["messages"][-1]["media_text"] == ["não tenho interesse"]
+    assert w.crm.sent
+
+
+@pytest.mark.parametrize("mime", ["audio/opus", "audio/ogg; codecs=opus", "audio/ogg"])
+def test_whatsapp_voice_note_types_are_transcribed(mime):
+    seen = []
+
+    class Speech:
+        def transcribe(self, kind, raw):
+            seen.append(kind)
+            return "oi"
+
+    model = OpenAI("k" * 40, "m", project="proj_test", transcription=Speech())
+    assert model.media(mime, "T2dnUw==") == "oi"
+    assert seen == ["audio/ogg"]
